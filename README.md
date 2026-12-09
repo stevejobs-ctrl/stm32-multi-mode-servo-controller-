@@ -46,56 +46,7 @@ Designed without HAL or CubeMX code generation, this project combines a **16x2 c
 
 The firmware is organized into four decoupled layers so low-level peripheral drivers never depend on application UI logic:
 
-```mermaid
-graph TB
-    subgraph APP["Application & Coordination Layer"]
-        MAIN["<b>main.c</b><br/>UI State Machine, Mode Lock & Multi-Digit IR Accumulator"]
-        CMD["<b>cmd_parser.c / .h</b><br/>Serial Command Tokenizer & Validator"]
-    end
-
-    subgraph DRV["Peripheral Driver Layer (Bare-Metal CMSIS)"]
-        LCD["<b>lcd.c / .h</b><br/>HD44780 4-Bit Driver<br/>(Atomic BSRR Writes)"]
-        BTN["<b>button.c / .h</b><br/>40 ms Edge Debouncer<br/>(NEXT & OK)"]
-        SERVO["<b>servo.c / .h</b><br/>TIM2_CH1 50 Hz PWM<br/>(1000–2000 µs)"]
-        POT["<b>adc_pot.c / .h</b><br/>ADC1_IN9 Reader<br/>(16x Oversample + EMA)"]
-        IR["<b>ir_nec.c / .h</b><br/>EXTI9 + TIM5 1 µs<br/>NEC Protocol Decoder"]
-        UART["<b>uart.c / .h</b><br/>USART1 ISR Driver<br/>(9600 Baud)"]
-    end
-
-    subgraph CORE["Core System & Utility Layer"]
-        SYS["<b>systeminit.c / .h</b><br/>96 MHz PLL, FPU & SysTick (millis / delay_us)"]
-        PIN["<b>pinset.c / .h</b><br/>Master GPIO, AF & EXTI Routing"]
-        CB["<b>circular_buffer.c / .h</b><br/>256-Byte Ring Buffers"]
-        PRF["<b>printf.c / .h</b><br/>Marco Paland snprintf"]
-    end
-
-    subgraph HW["STM32F411CEUx Silicon & External Hardware"]
-        SIL["TIM2 | TIM5 | ADC1 | USART1 | EXTI9 | GPIOA / GPIOB"]
-    end
-
-    MAIN --> LCD
-    MAIN --> BTN
-    MAIN --> SERVO
-    MAIN --> POT
-    MAIN --> IR
-    MAIN --> CMD
-    CMD --> UART
-    CMD --> SERVO
-
-    LCD --> SYS
-    BTN --> SYS
-    SERVO --> SYS
-    POT --> SYS
-    IR --> SYS
-    UART --> CB
-    UART --> SYS
-    CMD --> PRF
-    MAIN --> PRF
-
-    DRV --> PIN
-    PIN --> SIL
-    DRV --> SIL
-```
+![Diagram 1](docs/images/diagram-1.png)
 
 ---
 
@@ -104,85 +55,21 @@ graph TB
 ### 1. LCD Menu & Mode Arbitration State Machine
 Two tactile buttons (`PB0 = NEXT`, `PA3 = OK`) control navigation. Servo actuation is strictly gated behind the `[ON]` active state:
 
-```mermaid
-stateDiagram-v2
-    [*] --> Splash : Power On / Reset
-
-    Splash : <b>SERVO CONTROLLER</b><br/>Press NEXT -> Menu
-    ManualBrowse : <b>1: MANUAL MODE</b><br/>Press OK to Use (Servo Locked)
-    ManualActive : <b>1: MANUAL [ON]</b><br/>PB1 Potentiometer Active
-    RemoteBrowse : <b>2: REMOTE MODE</b><br/>Press OK to Use (Servo Locked)
-    RemoteActive : <b>2: REMOTE [ON]</b><br/>PB9 NEC IR Active
-    CompBrowse : <b>3: COMPUTER MODE</b><br/>Press OK to Use (Servo Locked)
-    CompActive : <b>3: COMPUTER [ON]</b><br/>PA9/PA10 UART Active
-
-    Splash --> ManualBrowse : NEXT
-    Splash --> ManualBrowse : OK
-
-    ManualBrowse --> RemoteBrowse : NEXT
-    RemoteBrowse --> CompBrowse : NEXT
-    CompBrowse --> Splash : NEXT
-
-    ManualBrowse --> ManualActive : OK
-    ManualActive --> ManualBrowse : OK or NEXT
-
-    RemoteBrowse --> RemoteActive : OK
-    RemoteActive --> RemoteBrowse : OK or NEXT
-
-    CompBrowse --> CompActive : OK
-    CompActive --> CompBrowse : OK or NEXT
-```
+![Diagram 2](docs/images/diagram-2.png)
 
 ---
 
 ### 2. NEC Infrared Protocol & Hold State Machine
 Every falling edge on `PB9` triggers `EXTI9_5_IRQHandler`, which computes `delta_us = TIM5->CNT - last_edge_us` to classify NEC pulses and distinguish single taps from continuous button holds:
 
-```mermaid
-stateDiagram-v2
-    [*] --> Idle
-
-    Idle : <b>IDLE</b><br/>Waiting for Falling Edge
-    CollectBits : <b>COLLECT_32_BITS</b><br/>Bit 0..31 (LSB First)<br/>0: ~1.125 ms | 1: ~2.25 ms
-    ActivePress : <b>ACTIVE_PRESS</b><br/>Valid 32-Bit Frame<br/>Fires IR_EVENT_PRESS
-    Holding : <b>HOLDING</b><br/>Repeat Count >= 3<br/>Fires IR_EVENT_HOLD
-
-    Idle --> CollectBits : Gap ~13.5 ms (Start Header)
-    CollectBits --> CollectBits : Valid Bit Pulse (bit_index < 32)
-    CollectBits --> Idle : Invalid Pulse Width (Noise Abort)
-    CollectBits --> ActivePress : bit_index == 32 & (cmd ^ cmd_inv == 0xFF)
-    CollectBits --> Idle : Checksum Mismatch
-
-    ActivePress --> ActivePress : Gap ~11.25 ms (repeat_count < 3)
-    ActivePress --> Holding : Gap ~11.25 ms (repeat_count >= 3)
-    Holding --> Holding : Gap ~11.25 ms (Continuous Sweep)
-
-    ActivePress --> Idle : Silence > 160 ms (IR_EVENT_RELEASE)
-    Holding --> Idle : Silence > 160 ms (IR_EVENT_RELEASE)
-```
+![Diagram 3](docs/images/diagram-3.png)
 
 ---
 
 ### 3. Interrupt-Driven UART Circular Buffer Flow
 Serial communication never blocks the CPU. `USART1_IRQHandler` moves bytes between hardware registers and two 256-byte ring buffers while `main()` parses complete lines asynchronously:
 
-```mermaid
-flowchart LR
-    PC["PC Terminal<br/>(picocom / CuteCom<br/>9600 8N1)"]
-    ISR["USART1_IRQHandler<br/>(RXNE & TXE)"]
-    RXBUF["rx_buf<br/>(256B Ring Buffer)"]
-    TXBUF["tx_buf<br/>(256B Ring Buffer)"]
-    PARSER["CmdParser_Process()<br/>(Line Assembly & Echo)"]
-    SERVO["Servo_SetAngle()<br/>(TIM2->CCR1)"]
-
-    PC -- "TXD -> PA10 (RX)" --> ISR
-    ISR -- "CB_Push()" --> RXBUF
-    RXBUF -- "UART1_ReadByte()" --> PARSER
-    PARSER -- "If Mode 3 [ON]" --> SERVO
-    PARSER -- "UART1_SendString()" --> TXBUF
-    TXBUF -- "CB_Pop() on TXE" --> ISR
-    ISR -- "PA9 (TX) -> RXD" --> PC
-```
+![Diagram 4](docs/images/diagram-4.png)
 
 ---
 
