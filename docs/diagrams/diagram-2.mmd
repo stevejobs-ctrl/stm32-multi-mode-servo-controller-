@@ -1,0 +1,34 @@
+stateDiagram-v2
+    state "SERVO CONTROLLER splash" as S
+    state "Browse 1 MANUAL" as B1
+    state "Browse 2 REMOTE" as B2
+    state "Browse 3 COMPUTER" as B3
+    state "Browse 4 SWEEP" as B4
+    state "1 MANUAL ON (pot drives servo)" as A1
+    state "2 REMOTE ON (IR drives servo)" as A2
+    state "3 COMPUTER ON (UART drives servo)" as A3
+    state "4 SWEEP ON (automatic motion)" as A4
+    [*] --> S
+    S --> B1 : NEXT or OK
+    B1 --> B2 : NEXT
+    B2 --> B3 : NEXT
+    B3 --> B4 : NEXT
+    B4 --> S : NEXT
+    B1 --> A1 : OK
+    A1 --> B1 : OK or NEXT
+    B2 --> A2 : OK
+    A2 --> B2 : OK or NEXT
+    B3 --> A3 : OK
+    A3 --> B3 : OK or NEXT
+    B4 --> A4 : OK
+    A4 --> B4 : OK or NEXT
+    classDef grey fill:#eceff1,stroke:#546e7a,stroke-width:2px,color:#000
+    class S grey
+    classDef blue fill:#bbdefb,stroke:#1565c0,stroke-width:2px,color:#000
+    class B1,A1 blue
+    classDef green fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px,color:#000
+    class B2,A2 green
+    classDef orange fill:#ffe0b2,stroke:#ef6c00,stroke-width:2px,color:#000
+    class B3,A3 orange
+    classDef purple fill:#e1bee7,stroke:#6a1b9a,stroke-width:2px,color:#000
+    class B4,A4 purple

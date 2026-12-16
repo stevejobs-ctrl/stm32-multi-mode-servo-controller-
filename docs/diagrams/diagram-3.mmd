@@ -1,0 +1,22 @@
+flowchart TD
+    E["PB9 falling edge: EXTI9_5_IRQHandler"] --> D["delta_us = TIM5->CNT - last_edge_us"]
+    D --> C{"delta_us (nominal NEC)"}
+    C -->|"13.5 ms: leader"| R["Reset bit index"]
+    C -->|"1.125 ms: 0 / 2.25 ms: 1"| B["Shift in bit"]
+    C -->|"11.25 ms: repeat"| H["Hold: VOL+/VOL- step 3 deg"]
+    C -->|"other"| X["Ignore / resync"]
+    B --> F{"32 bits and valid?"}
+    F -->|yes| K["Tap: digit entry or VOL +/- 5 deg"]
+    F -->|no| W["Wait for next edge"]
+    classDef blue fill:#bbdefb,stroke:#1565c0,stroke-width:2px,color:#000
+    class E,D blue
+    classDef orange fill:#ffe0b2,stroke:#ef6c00,stroke-width:2px,color:#000
+    class C orange
+    classDef green fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px,color:#000
+    class K,H green
+    classDef purple fill:#e1bee7,stroke:#6a1b9a,stroke-width:2px,color:#000
+    class R,B,F purple
+    classDef grey fill:#eceff1,stroke:#546e7a,stroke-width:2px,color:#000
+    class W grey
+    classDef red fill:#ffcdd2,stroke:#c62828,stroke-width:2px,color:#000
+    class X red

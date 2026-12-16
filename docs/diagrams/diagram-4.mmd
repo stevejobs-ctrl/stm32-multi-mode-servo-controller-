@@ -1,0 +1,17 @@
+flowchart LR
+    T["USB-TTL"] -->|"PA10 RX"| I["USART1_IRQHandler"]
+    I --> RX["RX ring buffer (256 B)"]
+    RX --> P["main(): line assembly, cmd_parser"]
+    P --> TX["TX ring buffer (256 B)"]
+    TX --> I
+    I -->|"PA9 TX"| T
+    classDef grey fill:#eceff1,stroke:#546e7a,stroke-width:2px,color:#000
+    class T grey
+    classDef red fill:#ffcdd2,stroke:#c62828,stroke-width:2px,color:#000
+    class I red
+    classDef green fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px,color:#000
+    class RX green
+    classDef orange fill:#ffe0b2,stroke:#ef6c00,stroke-width:2px,color:#000
+    class TX orange
+    classDef blue fill:#bbdefb,stroke:#1565c0,stroke-width:2px,color:#000
+    class P blue

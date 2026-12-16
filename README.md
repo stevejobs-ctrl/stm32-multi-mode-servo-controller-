@@ -1,8 +1,8 @@
 # STM32F411 Multi-Mode Servo Controller
 
-A deterministic, bare-metal **CMSIS register-level** servo control panel built on the **STM32F411CEUx ("Black Pill")** running at **96 MHz**.  
+**CMSIS register-level** servo control panel built on the **STM32F411CEUx ("Black Pill")** running at **96 MHz**.  
 
-Designed without HAL or CubeMX code generation, this project combines a **16x2 character LCD**, **two hardware-debounced push buttons**, an **analog potentiometer**, an **NEC infrared remote decoder**, and an **interrupt-driven UART serial console** into a non-blocking, mutually exclusive three-mode control architecture.
+This project combines a **16x2 character LCD**, **two hardware-debounced push buttons**, an **analog potentiometer**, an **NEC infrared remote decoder**, and an **interrupt-driven UART serial console** into a non-blocking, mutually exclusive four-mode control architecture.
 
 ---
 
@@ -22,9 +22,9 @@ Designed without HAL or CubeMX code generation, this project combines a **16x2 c
 ---
 
 ## Key Features
-- **100% Bare-Metal Register Programming**: Written directly against CMSIS device headers (`stm32f411xe.h`) for complete visibility into peripheral registers, clocks, and NVIC interrupt priorities.
 - **96 MHz PLL Clock Tree**: Driven by an 8 MHz external HSE crystal (`PLLM=4`, `PLLN=96`, `PLLP=2`) with 3 Flash wait states, instruction/data caches, hardware FPU enabled, and a 1 ms `SysTick` timebase.
 - **Safe Mutual-Exclusion Mode Locking**: Separating *Browsing* (`NEXT`) from *Engaging* (`OK`) prevents an uncentered potentiometer, stray IR signal, or serial command from unexpectedly moving the servo while navigating menus.
+- **Automatic Sweep Mode**: Timer-checked, non-blocking `0°–180°` sweep driven from the main loop.
 - **50 Hz Hardware PWM (`TIM2_CH1`)**: Generates jitter-free `1000–2000 µs` (`0°–180°`) control pulses at `1 µs` timer resolution.
 - **Noise-Filtered Analog Control (`ADC1_IN9`)**: Combines 16x hardware oversampling with an Exponential Moving Average (EMA) filter and a `2°` deadband to eliminate servo buzz.
 - **Interrupt-Driven NEC IR Decoder (`EXTI9` + `TIM5`)**: Measures falling-to-falling microsecond pulse intervals via a dedicated 32-bit timer (`TIM5`) to decode 32-bit NEC frames, multi-digit angle entry (`0°–180°`), short taps, and continuous long-press sweeps.
@@ -34,11 +34,10 @@ Designed without HAL or CubeMX code generation, this project combines a **16x2 c
 
 ## Hardware Photos
 
-> *Create a `docs/images/` folder in your repository and drop your hardware photos in using the filenames below.*
 
-| Perfboard Assembly | Live Multi-Mode Operation |
-| :---: | :---: |
-| ![Perfboard Hardware Layout](docs/images/hardware_layout.jpg) | ![Live LCD and Servo Demo](docs/images/live_demo.jpg) |
+| Perfboard Assembly 
+| :---: |
+| <img src="docs/images/hardware_layout.jpg" alt="Perfboard Hardware Layout" width="350">
 
 ---
 
@@ -46,30 +45,30 @@ Designed without HAL or CubeMX code generation, this project combines a **16x2 c
 
 The firmware is organized into four decoupled layers so low-level peripheral drivers never depend on application UI logic:
 
-![Diagram 1](docs/images/diagram-1.png)
+<img src="docs/images/diagram-1.png" alt="Software layers" width="350">
 
 ---
 
 ## State Machines & Data Flow
 
 ### 1. LCD Menu & Mode Arbitration State Machine
-Two tactile buttons (`PB0 = NEXT`, `PA3 = OK`) control navigation. Servo actuation is strictly gated behind the `[ON]` active state:
+Two tactile buttons (`PB0 = NEXT`, `PA3 = OK`) control navigation across four modes. Servo actuation is strictly gated behind the `[ON]` active state:
 
-![Diagram 2](docs/images/diagram-2.png)
+<img src="docs/images/diagram-2.png" alt="Menu and mode state machine" width="350">
 
 ---
 
 ### 2. NEC Infrared Protocol & Hold State Machine
 Every falling edge on `PB9` triggers `EXTI9_5_IRQHandler`, which computes `delta_us = TIM5->CNT - last_edge_us` to classify NEC pulses and distinguish single taps from continuous button holds:
 
-![Diagram 3](docs/images/diagram-3.png)
+<img src="docs/images/diagram-3.png" alt="NEC IR decoder" width="350">
 
 ---
 
 ### 3. Interrupt-Driven UART Circular Buffer Flow
 Serial communication never blocks the CPU. `USART1_IRQHandler` moves bytes between hardware registers and two 256-byte ring buffers while `main()` parses complete lines asynchronously:
 
-![Diagram 4](docs/images/diagram-4.png)
+<img src="docs/images/diagram-4.png" alt="UART buffer flow" width="700">
 
 ---
 
@@ -101,7 +100,7 @@ Serial communication never blocks the CPU. `USART1_IRQHandler` moves bytes betwe
 - Applies 16x oversampling + EMA smoothing ($\alpha = 1/8$) and maps `0–4095` counts linearly to `0°–180°`.
 
 ### Mode 2: `2: REMOTE [ON]` (NEC IR Remote, `Addr: 0x00`)
-- **Multi-Digit Direct Entry**: Press `0–9` to type any exact angle (`0°–180°`). A 3-digit entry (e.g., `1` → `3` → `5`) applies immediately; 1- or 2-digit entries auto-apply after `800 ms`.
+- **Multi-Digit Direct Entry**: Press `0–9` to type any exact angle (`0°–180°`). A 3-digit entry (e.g., `1` → `3` → `5`) applies immediately; 1- or 2-digit entries auto-apply after `800 ms`. Values above `180` are rejected with an LCD error.
 - **Fine Stepping & Continuous Sweep**: Tap `VOL+` / `VOL-` for `±5°` steps, or hold down for smooth `±3°` continuous sweeping.
 
 | Button | NEC Command Hex | Action in Remote Mode |
@@ -120,46 +119,13 @@ Serial communication never blocks the CPU. `USART1_IRQHandler` moves bytes betwe
 | `PING` | No | Responds with `PONG` and live system uptime in milliseconds |
 | `HELP` | No | Lists all available serial commands |
 
----
+### Mode 4: `4: SWEEP [ON]` (Automatic Sweep)
+- Sweeps between `0°` and `180°` in `1°` steps every `20 ms` (nominally `3.6 s` per direction, `7.2 s` per cycle).
+- Starts from the current angle and keeps the last direction, reversing at either end.
+- `OK` or `NEXT` stops the sweep; the servo holds its last angle.
+- Speed is set at compile time (`SWEEP_STEP_DEG`, `SWEEP_STEP_INTERVAL_MS`). IR and UART motion commands do not control this mode.
 
-## Repository Structure
-
-```text
-stm32-multimode-servo-controller/
-├── Inc/
-│   ├── adc_pot.h           # ADC1_IN9 potentiometer driver header
-│   ├── button.h            # Multi-button debouncer header
-│   ├── circular_buffer.h   # Lock-free ring buffer header
-│   ├── cmd_parser.h        # UART command interpreter header
-│   ├── ir_nec.h            # NEC IR protocol decoder & key map
-│   ├── lcd.h               # 4-bit HD44780 LCD driver header
-│   ├── pinset.h            # Master GPIO & EXTI configuration header
-│   ├── printf.h            # Lightweight embedded snprintf header
-│   ├── servo.h             # TIM2_CH1 50 Hz PWM driver header
-│   ├── systeminit.h        # 96 MHz clock tree & SysTick header
-│   └── uart.h              # Interrupt-driven USART1 header
-├── Src/
-│   ├── adc_pot.c
-│   ├── button.c
-│   ├── circular_buffer.c
-│   ├── cmd_parser.c
-│   ├── ir_nec.c
-│   ├── lcd.c
-│   ├── main.c              # UI state machine & control coordinator
-│   ├── pinset.c
-│   ├── printf.c
-│   ├── servo.c
-│   ├── syscalls.c
-│   ├── sysmem.c
-│   ├── systeminit.c
-│   └── uart.c
-├── Startup/
-│   └── startup_stm32f411ceux.s
-├── docs/
-│   └── images/             # Hardware & live operation photos
-├── .gitignore
-└── README.md
-```
+<img src="docs/images/diagram-5.png" alt="Sweep mode" width="350">
 
 ---
 

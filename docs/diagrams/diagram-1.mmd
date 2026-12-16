@@ -1,0 +1,17 @@
+flowchart TD
+    APP["Application: main.c (UI state machine, mode arbitration)"]
+    SVC["Services: cmd_parser, printf"]
+    DRV["Drivers: servo, adc_pot, button, lcd, ir_nec, uart, circular_buffer"]
+    HW["BSP / system: pinset, systeminit, CMSIS registers"]
+    APP --> SVC
+    APP --> DRV
+    SVC --> DRV
+    DRV --> HW
+    classDef blue fill:#bbdefb,stroke:#1565c0,stroke-width:2px,color:#000
+    class APP blue
+    classDef green fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px,color:#000
+    class SVC green
+    classDef orange fill:#ffe0b2,stroke:#ef6c00,stroke-width:2px,color:#000
+    class DRV orange
+    classDef purple fill:#e1bee7,stroke:#6a1b9a,stroke-width:2px,color:#000
+    class HW purple

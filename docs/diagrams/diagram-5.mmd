@@ -1,0 +1,21 @@
+flowchart TD
+    A{"SWEEP ON and 20 ms elapsed?"} -->|no| Z["Continue main loop"]
+    A -->|yes| N["next = angle + dir x 1 deg"]
+    N --> H{"next >= 180?"}
+    H -->|yes| HI["next = 180, dir = -1"]
+    H -->|no| L{"next <= 0?"}
+    L -->|yes| LO["next = 0, dir = +1"]
+    L -->|no| S["Servo_SetAngle(next)"]
+    HI --> S
+    LO --> S
+    S --> Z
+    classDef orange fill:#ffe0b2,stroke:#ef6c00,stroke-width:2px,color:#000
+    class A,H,L orange
+    classDef blue fill:#bbdefb,stroke:#1565c0,stroke-width:2px,color:#000
+    class N blue
+    classDef red fill:#ffcdd2,stroke:#c62828,stroke-width:2px,color:#000
+    class HI,LO red
+    classDef green fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px,color:#000
+    class S green
+    classDef grey fill:#eceff1,stroke:#546e7a,stroke-width:2px,color:#000
+    class Z grey
